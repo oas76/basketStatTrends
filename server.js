@@ -703,25 +703,6 @@ const authMiddleware = async (req, res, next) => {
     '/sw.js'
   ];
 
-  // Team settings pages: platform admins OR a team admin of at least one team.
-  // (Per-team authorization of the data they touch is enforced by the
-  // /api/teams/:teamId/* routes via resolveTeamAccess.)
-  const teamAdminPaths = [
-    '/admin.html',
-    '/admin'
-  ];
-
-  // Platform-admin-only paths (require the platform admin role)
-  const adminPaths = [
-    '/platform-admin.html',
-    '/platform-admin',
-    '/bulk-import.html',
-    '/bulk-import',
-    '/reference-admin.html',
-    '/reference-admin',
-    '/api/users'
-  ];
-
   // Check if path is public
   const isPublicPath = publicPaths.some(p =>
     req.path === p || req.path.startsWith(p + '/')
@@ -735,59 +716,28 @@ const authMiddleware = async (req, res, next) => {
     // Get authentication status
     const { authenticated, role, user: authUser } = await getAuthStatus(req);
 
-    // Check if path requires admin access
-    const requiresAdmin = adminPaths.some(p =>
-      req.path === p || req.path.startsWith(p + '/')
-    );
+    // Decision lives in lib/entitlements.js (pageAccess) so it is unit tested.
+    const access = entitlements.pageAccess(req.path, role, authUser, authenticated);
 
-    const requiresTeamAdmin = teamAdminPaths.some(p =>
-      req.path === p || req.path.startsWith(p + '/')
-    );
-    if (requiresTeamAdmin) {
-      if (!authenticated) {
-        return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}`);
-      }
-      if (role !== 'admin' && !entitlements.isTeamAdminAnywhere(authUser)) {
-        return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}&error=admin_required`);
-      }
+    if (access === 'allow') {
       return next();
     }
 
-    if (requiresAdmin) {
-      if (!authenticated) {
-        // Not logged in at all - redirect to login
-        if (req.path.startsWith('/api/')) {
-          return res.status(401).json({ error: 'Authentication required' });
-        }
-        const returnUrl = encodeURIComponent(req.originalUrl);
-        return res.redirect(`/login.html?redirect=${returnUrl}`);
-      }
+    const isApi = req.path.startsWith('/api/');
 
-      if (role !== 'admin') {
-        // Logged in but not admin - show access denied
-        if (req.path.startsWith('/api/')) {
-          return res.status(403).json({ error: 'Admin access required' });
-        }
-        return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}&error=admin_required`);
+    if (access === 'denied') {
+      // Logged in but lacking the required admin level
+      if (isApi) {
+        return res.status(403).json({ error: 'Admin access required' });
       }
-
-      // Admin authenticated - allow access
-      return next();
+      return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}&error=admin_required`);
     }
 
-    // Regular protected path - just needs authentication
-    if (authenticated) {
-      return next();
-    }
-
-    // For API requests, return 401
-    if (req.path.startsWith('/api/')) {
+    // access === 'login': not authenticated
+    if (isApi) {
       return res.status(401).json({ error: 'Authentication required' });
     }
-
-    // For page requests, redirect to login with return URL
-    const returnUrl = encodeURIComponent(req.originalUrl);
-    return res.redirect(`/login.html?redirect=${returnUrl}`);
+    return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}`);
   } catch (e) {
     console.error('Auth middleware error:', e);
     return res.status(500).json({ error: 'Authentication error' });

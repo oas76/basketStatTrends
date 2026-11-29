@@ -231,22 +231,6 @@ describe('team entitlement (Peter Gran = recorder on team 2011)', () => {
       await require('../lib/userStore').removeTeamFromAll(ghost.id);
     });
 
-    test('team settings page (/admin.html) is open to team admins, closed to members/recorders; platform pages stay admin-only', async () => {
-      // Peter is currently recorder-only on 2011.
-      const blocked = await peter.get('/admin.html');
-      expect(blocked.status).toBe(302);
-      expect(blocked.location).toContain('error=admin_required');
-
-      await admin.patch(`/api/teams/${team2011.id}/members/${peterId}`, { roles: ['admin'] });
-      expect((await peter.get('/admin.html')).status).toBe(200);
-      // ...but platform administration is still off limits to a team admin.
-      const platform = await peter.get('/platform-admin.html');
-      expect(platform.status).toBe(302);
-      expect(platform.location).toContain('error=admin_required');
-
-      await admin.patch(`/api/teams/${team2011.id}/members/${peterId}`, { roles: ['recorder'] });
-    });
-
     test('a disabled account loses access immediately', async () => {
       const off = await admin.patch(`/api/users/${peterId}`, { status: 'disabled' });
       expect(off.status).toBe(200);
@@ -258,6 +242,91 @@ describe('team entitlement (Peter Gran = recorder on team 2011)', () => {
       await admin.patch(`/api/users/${peterId}`, { status: 'active' });
       const ok = await client().post('/api/auth/login', { email: PETER_EMAIL, password: peterPassword });
       expect(ok.status).toBe(200);
+    });
+  });
+
+  describe('page access by role: team settings vs platform admin pages', () => {
+    const SETTINGS = ['/admin.html', '/admin'];
+    const PLATFORM_PAGES = ['/platform-admin.html', '/platform-admin', '/bulk-import.html', '/reference-admin.html'];
+    const expectDenied = (res) => {
+      expect(res.status).toBe(302);
+      expect(res.location).toContain('/login.html');
+      expect(res.location).toContain('error=admin_required');
+    };
+
+    /** Create a platform-role "user" with the given roles on 2011 and sign them in. */
+    async function signedInWith(email, roles) {
+      const created = await admin.post('/api/users', { email, name: email, role: 'user' });
+      expect(created.status).toBe(201);
+      const userId = created.body.user.id;
+      if (roles) {
+        const added = await admin.post(`/api/teams/${team2011.id}/members`, { userId, roles });
+        expect(added.status).toBe(201);
+      }
+      const c = client();
+      expect((await c.post('/api/auth/login', { email, password: created.body.password })).status).toBe(200);
+      return { c, userId };
+    }
+
+    test('team admin (platform role user) can open the team settings page', async () => {
+      const { c } = await signedInWith('team.admin@club.no', ['admin']);
+      expect((await c.get('/admin.html')).status).toBe(200);
+      // '/admin' has no route of its own (404), but it must pass the access gate
+      // rather than be redirected like it is for non-admins.
+      expect((await c.get('/admin')).status).not.toBe(302);
+    });
+
+    test('team admin cannot open platform admin pages or the user API', async () => {
+      const { c } = await signedInWith('team.admin2@club.no', ['admin']);
+      for (const p of PLATFORM_PAGES) {
+        expectDenied(await c.get(p));
+      }
+      expect((await c.get('/api/users')).status).toBe(403);
+    });
+
+    test('platform admin can open both the settings and the platform admin pages', async () => {
+      expect((await admin.get('/admin.html')).status).toBe(200);
+      expect((await admin.get('/platform-admin.html')).status).toBe(200);
+    });
+
+    test('team member, recorder-only and a user with no team are denied the settings page', async () => {
+      for (const [email, roles] of [['pa.member@club.no', ['member']], ['pa.recorder@club.no', ['recorder']], ['pa.none@club.no', null]]) {
+        const { c } = await signedInWith(email, roles);
+        for (const p of SETTINGS) {
+          expectDenied(await c.get(p));
+        }
+        for (const p of PLATFORM_PAGES) {
+          expectDenied(await c.get(p));
+        }
+      }
+    });
+
+    test('anonymous callers are redirected to login (without the admin_required flag)', async () => {
+      const anon = client();
+      for (const p of [...SETTINGS, ...PLATFORM_PAGES]) {
+        const res = await anon.get(p);
+        expect(res.status).toBe(302);
+        expect(res.location).toContain('/login.html');
+        expect(res.location).not.toContain('admin_required');
+      }
+      expect((await anon.get('/api/users')).status).toBe(401);
+    });
+
+    test('role changes apply on the next request, and removing the membership closes access', async () => {
+      const { c, userId } = await signedInWith('pa.changing@club.no', ['recorder']);
+      expectDenied(await c.get('/admin.html'));
+
+      await admin.patch(`/api/teams/${team2011.id}/members/${userId}`, { roles: ['admin'] });
+      expect((await c.get('/admin.html')).status).toBe(200);
+      expectDenied(await c.get('/platform-admin.html'));
+
+      await admin.patch(`/api/teams/${team2011.id}/members/${userId}`, { roles: ['recorder'] });
+      expectDenied(await c.get('/admin.html'));
+
+      await admin.patch(`/api/teams/${team2011.id}/members/${userId}`, { roles: ['admin'] });
+      expect((await c.get('/admin.html')).status).toBe(200);
+      expect((await admin.del(`/api/teams/${team2011.id}/members/${userId}`)).status).toBe(200);
+      expectDenied(await c.get('/admin.html'));
     });
   });
 

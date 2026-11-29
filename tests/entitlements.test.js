@@ -138,3 +138,63 @@ describe('landingFor', () => {
     expect(ent.landingFor('recorder', [])).toBe('/recorder.html');
   });
 });
+
+describe('isTeamAdminAnywhere', () => {
+  test('true for admin on one team, on any team, with multiple roles, or legacy { role }', () => {
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', roles: ['admin'] }]))).toBe(true);
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', roles: ['member'] }, { teamId: 'b', roles: ['admin'] }]))).toBe(true);
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', roles: ['recorder', 'admin'] }]))).toBe(true);
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', role: 'admin' }]))).toBe(true);
+  });
+  test('false for member, recorder, empty roles, no teams, null user, or membership without teamId', () => {
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', roles: ['member'] }]))).toBe(false);
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', roles: ['recorder'] }]))).toBe(false);
+    expect(ent.isTeamAdminAnywhere(user([{ teamId: 'a', roles: [] }]))).toBe(false);
+    expect(ent.isTeamAdminAnywhere(user([]))).toBe(false);
+    expect(ent.isTeamAdminAnywhere(user(undefined))).toBe(false);
+    expect(ent.isTeamAdminAnywhere(null)).toBe(false);
+    expect(ent.isTeamAdminAnywhere(user([{ roles: ['admin'] }]))).toBe(false);
+  });
+});
+
+describe('pageAccess: team settings vs platform admin pages', () => {
+  const SETTINGS = ['/admin.html', '/admin'];
+  const PLATFORM = ['/platform-admin.html', '/platform-admin', '/bulk-import.html', '/reference-admin.html', '/api/users'];
+  const teamAdmin = user([{ teamId: TEAM_2011.id, roles: ['admin'] }]);
+  const member = user([{ teamId: TEAM_2011.id, roles: ['member'] }]);
+  const recorder = user([{ teamId: TEAM_2011.id, roles: ['recorder'] }]);
+
+  test.each(SETTINGS)('team admin (platform role user) may open %s', (p) => {
+    expect(ent.pageAccess(p, 'user', teamAdmin, true)).toBe('allow');
+  });
+  test.each(PLATFORM)('team admin (platform role user) is denied %s', (p) => {
+    expect(ent.pageAccess(p, 'user', teamAdmin, true)).toBe('denied');
+  });
+  test.each([...SETTINGS, ...PLATFORM])('platform admin may open %s', (p) => {
+    expect(ent.pageAccess(p, 'admin', user([]), true)).toBe('allow');
+  });
+  test('bootstrap admin (no user object) may open settings and platform pages', () => {
+    expect(ent.pageAccess('/admin.html', 'admin', null, true)).toBe('allow');
+    expect(ent.pageAccess('/platform-admin.html', 'admin', null, true)).toBe('allow');
+  });
+  test.each(SETTINGS)('member and recorder-only are denied %s', (p) => {
+    expect(ent.pageAccess(p, 'user', member, true)).toBe('denied');
+    expect(ent.pageAccess(p, 'user', recorder, true)).toBe('denied');
+    expect(ent.pageAccess(p, 'user', user([]), true)).toBe('denied');
+  });
+  test('roles are per team: admin on one team and member on another may open settings', () => {
+    const mixed = user([{ teamId: 'a', roles: ['member'] }, { teamId: 'b', roles: ['admin'] }]);
+    expect(ent.pageAccess('/admin.html', 'user', mixed, true)).toBe('allow');
+    expect(ent.pageAccess('/platform-admin.html', 'user', mixed, true)).toBe('denied');
+  });
+  test.each([...SETTINGS, ...PLATFORM, '/index.html'])('unauthenticated callers are sent to login for %s', (p) => {
+    expect(ent.pageAccess(p, undefined, null, false)).toBe('login');
+  });
+  test('ordinary pages only need authentication', () => {
+    expect(ent.pageAccess('/index.html', 'user', recorder, true)).toBe('allow');
+    expect(ent.pageAccess('/api/teams', 'user', member, true)).toBe('allow');
+  });
+  test('a lookalike path does not inherit admin protection', () => {
+    expect(ent.pageAccess('/administrator.html', 'user', member, true)).toBe('allow');
+  });
+});
