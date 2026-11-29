@@ -19,7 +19,7 @@
         <div class="nav-group">
           <a href="platform-admin.html" class="nav-link settings-link active" aria-current="page" style="display:none;">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            Platform Settings
+            Platform Admin
           </a>
           <a href="admin.html" class="nav-link">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -102,7 +102,7 @@
             <button id="addUserBtn" class="secondary" style="font-size: 12px; padding: 6px 12px;">+ Add User</button>
           </div>
           <p class="settings-description">
-            Manage who can sign in. Create accounts with generated passwords, regenerate passwords, change platform roles, and unlink social sign-ins.
+            Manage who can sign in. Create accounts with generated passwords, regenerate passwords, and unlink social sign-ins. The platform role is only User or Admin; Admin / Member / Recorder are set per team under Team Admin.
           </p>
           <div class="data-table" style="max-height: 460px; overflow-y: auto;">
             <table>
@@ -110,14 +110,15 @@
                 <tr>
                   <th>Email</th>
                   <th>Name</th>
-                  <th>Role</th>
+                  <th>Platform role</th>
+                  <th>Teams &amp; team roles</th>
                   <th>Status</th>
                   <th>Sign-in</th>
                   <th></th>
                 </tr>
               </thead>
               <tbody id="usersTable">
-                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>
+                <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">Loading...</td></tr>
               </tbody>
             </table>
           </div>
@@ -172,8 +173,7 @@
             <label for="newUserRole">Role</label>
             <select id="newUserRole">
               <option value="user">User</option>
-              <option value="recorder">Recorder</option>
-              <option value="admin">Admin</option>
+              <option value="admin">Platform admin</option>
             </select>
           </div>
           <div class="login-error" id="addUserError" style="display:none; background: rgba(248,113,113,0.1); border:1px solid rgba(248,113,113,0.3); color:#f87171; padding:10px 14px; border-radius:8px; font-size:13px;"></div>

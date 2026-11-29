@@ -182,14 +182,31 @@ const renderUsers = (users) => {
   if (userCount) userCount.textContent = users.length;
 
   if (users.length === 0) {
-    usersTable.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted);">No users yet</td></tr>';
+    usersTable.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">No users yet</td></tr>';
     return;
   }
 
   usersTable.innerHTML = users.map((u) => {
     const roleBadge = u.role === 'admin'
       ? '<span class="badge" style="background: var(--accent-dim); color: var(--accent);">admin</span>'
-      : `<span class="badge">${escapeHtml(u.role || 'user')}</span>`;
+      : u.role === 'recorder'
+        ? '<span class="badge" title="Legacy platform role. Click Make user, then give this person the Recorder role on their team.">recorder (legacy)</span>'
+        : `<span class="badge">${escapeHtml(u.role || 'user')}</span>`;
+
+    // Effective team access: what this person will actually see after login.
+    // Memberships pointing at a deleted team grant nothing and are flagged.
+    const memberships = Array.isArray(u.teams) ? u.teams : [];
+    const teamsCell = memberships.length
+      ? memberships.map((m) => {
+          const roles = (m.roles || []).join(', ') || 'member';
+          if (m.orphan) {
+            return `<div style="font-size:11px; color: var(--negative);" title="This team no longer exists, so this membership grants no access.">⚠ deleted team (${escapeHtml(roles)})</div>`;
+          }
+          return `<div style="font-size:11px;">${escapeHtml(m.teamName || m.teamId)} <span style="color: var(--text-muted);">(${escapeHtml(roles)})</span></div>`;
+        }).join('')
+      : (u.role === 'admin'
+          ? '<span style="color: var(--text-muted); font-size:11px;">all teams</span>'
+          : '<span style="color: var(--negative); font-size:11px;">no team access</span>');
     const statusBadge = u.status === 'active'
       ? '<span style="color: var(--positive); font-size:12px;">● active</span>'
       : '<span style="color: var(--text-muted); font-size:12px;">○ disabled</span>';
@@ -208,10 +225,11 @@ const renderUsers = (users) => {
     if (u.role === 'admin') {
       roleAction = `<button class="secondary" data-action="make-user" data-id="${escapeHtml(u.id)}" style="font-size:11px; padding:4px 8px;">Make user</button>`;
     } else {
-      const recorderToggle = u.role === 'recorder'
+      // Legacy platform 'recorder' accounts can be normalised to a plain user.
+      const legacyToUser = u.role === 'recorder'
         ? `<button class="secondary" data-action="make-user" data-id="${escapeHtml(u.id)}" style="font-size:11px; padding:4px 8px;">Make user</button>`
-        : `<button class="secondary" data-action="make-recorder" data-id="${escapeHtml(u.id)}" style="font-size:11px; padding:4px 8px;">Make recorder</button>`;
-      roleAction = `<button class="secondary" data-action="make-admin" data-id="${escapeHtml(u.id)}" style="font-size:11px; padding:4px 8px;">Make admin</button>${recorderToggle}`;
+        : '';
+      roleAction = `<button class="secondary" data-action="make-admin" data-id="${escapeHtml(u.id)}" style="font-size:11px; padding:4px 8px;">Make admin</button>${legacyToUser}`;
     }
     const statusAction = u.status === 'active'
       ? `<button class="secondary" data-action="disable" data-id="${escapeHtml(u.id)}" style="font-size:11px; padding:4px 8px;">Disable</button>`
@@ -222,6 +240,7 @@ const renderUsers = (users) => {
         <td style="font-size:12px;">${escapeHtml(u.email)}</td>
         <td style="font-size:12px;">${escapeHtml(u.name) || '—'}</td>
         <td>${roleBadge}</td>
+        <td>${teamsCell}</td>
         <td>${statusBadge}</td>
         <td>${signinCell}</td>
         <td style="white-space:nowrap; display:flex; gap:4px; flex-wrap:wrap;">
@@ -236,12 +255,12 @@ const renderUsers = (users) => {
 
 const loadUsers = async () => {
   if (!usersTable) return;
-  usersTable.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted);">Loading...</td></tr>';
+  usersTable.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">Loading...</td></tr>';
   try {
     const res = await fetch('/api/users');
     if (!res.ok) {
       if (res.status === 403) {
-        usersTable.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted);">Admin access required</td></tr>';
+        usersTable.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--text-muted);">Admin access required</td></tr>';
         return;
       }
       throw new Error('Failed to load users');
@@ -251,7 +270,7 @@ const loadUsers = async () => {
     renderStorageDiag(data.storage);
   } catch (e) {
     console.error('Failed to load users:', e);
-    usersTable.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--negative);">Failed to load users</td></tr>';
+    usersTable.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--negative);">Failed to load users</td></tr>';
   }
 };
 
@@ -322,8 +341,8 @@ if (usersTable) usersTable.addEventListener('click', async (e) => {
       const data = await res.json();
       if (!res.ok) return alert(data.error || 'Failed to regenerate password');
       showPassword(data.password);
-    } else if (action === 'make-admin' || action === 'make-user' || action === 'make-recorder') {
-      const role = action === 'make-admin' ? 'admin' : (action === 'make-recorder' ? 'recorder' : 'user');
+    } else if (action === 'make-admin' || action === 'make-user') {
+      const role = action === 'make-admin' ? 'admin' : 'user';
       const res = await fetch(`/api/users/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },

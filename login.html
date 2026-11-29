@@ -234,9 +234,11 @@
       const redirectUrl = urlParams.get('redirect') || '/';
       const requiresAdmin = urlParams.get('error') === 'admin_required';
 
-      // Recorders land on the mobile recorder unless a specific page was requested.
-      const destForRole = (role) =>
-        (role === 'recorder' && redirectUrl === '/') ? '/recorder.html' : redirectUrl;
+      // Where to go after login. An explicit ?redirect= always wins; otherwise use
+      // the server-provided landing page (recorder-only users -> mobile recorder,
+      // decided from their per-team roles).
+      const destFor = (data) =>
+        (redirectUrl === '/' && data && data.landing) ? data.landing : redirectUrl;
       
       // Show admin error if redirected due to insufficient permissions
       if (requiresAdmin) {
@@ -312,7 +314,7 @@
             if (requiresAdmin && data.role !== 'admin') {
               return;
             }
-            window.location.href = destForRole(data.role);
+            window.location.href = destFor(data);
           }
         })
         .catch(() => {});
@@ -365,7 +367,7 @@
             }
 
             // Redirect to requested page or dashboard
-            window.location.href = destForRole(result.role);
+            window.location.href = destFor(result);
           } else {
             loginError.textContent = result.error || 'Incorrect password. Please try again.';
             loginError.classList.add('visible');

@@ -3035,6 +3035,27 @@ button.danger:hover {
   color: var(--text);
 }
 
+/* `.settings-link` is also the JS hook that reveals the Platform Admin nav
+   entry. Inside the segmented nav it must look like its sibling pills, not the
+   legacy 36x36 icon button above. */
+.nav-group .nav-link.settings-link {
+  display: inline-flex;
+  justify-content: flex-start;
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-sm);
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.nav-group .nav-link.settings-link:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+}
+.nav-group .nav-link.settings-link.active,
+.nav-group .nav-link.settings-link.active:hover {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
 @media (max-width: 900px) {
   .settings-layout {
     grid-template-columns: 1fr;

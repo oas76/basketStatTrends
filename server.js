@@ -14,6 +14,8 @@ const { hashPassword, verifyPassword, generatePassword } = require('./lib/passwo
 const oauth = require('./lib/oauth');
 const { currentDriver } = require('./lib/storageDriver');
 const pgKv = require('./lib/pgKv');
+const entitlements = require('./lib/entitlements');
+const { membershipRolesOf, teamRolesOf } = entitlements;
 
 // Polyfill fetch for Node.js < 18 (Vercel compatibility)
 let fetch;
@@ -57,7 +59,10 @@ const loginLimiter = rateLimit({
 });
 
 // Audit log storage (in-memory + file for local, Vercel Blob for production)
-const auditLogPath = path.join(__dirname, 'data', 'audit-log.json');
+// AUDIT_LOG_FILE overrides the local file path (used by tests for isolation).
+const auditLogPath = process.env.AUDIT_LOG_FILE
+  ? path.resolve(process.env.AUDIT_LOG_FILE)
+  : path.join(__dirname, 'data', 'audit-log.json');
 const AUDIT_BLOB_NAME = 'audit/basketstat-audit-log.json';
 let auditLog = [];
 let auditLogInitialized = false;
@@ -313,6 +318,17 @@ async function isAdmin(req) {
   return authenticated && role === 'admin';
 }
 
+/** Post-login landing page for a user, derived from their per-team roles. */
+async function landingForUser(user, role) {
+  try {
+    const all = await teamStore.listTeams();
+    return entitlements.landingFor(role, entitlements.teamsForUser(user, role, all));
+  } catch (e) {
+    console.error('Failed to resolve landing page:', e);
+    return entitlements.DEFAULT_LANDING;
+  }
+}
+
 /**
  * Basic CSRF defense for state-changing API calls: if a browser sends an Origin
  * header, it must match the request host. Combined with the SameSite=Lax session
@@ -422,7 +438,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
       const user = await userStore.createUser({ email: normalizedEmail, role, passwordHash });
       setSessionCookie(res, createSessionToken(user.id, user.role));
       logAudit({ action: 'LOGIN_SUCCESS', email: normalizedEmail, ip: clientIp, userAgent, success: true, role: user.role, reason: 'Bootstrap account created' });
-      return res.json({ success: true, role: user.role });
+      return res.json({ success: true, role: user.role, landing: await landingForUser(user, user.role) });
     }
 
     const user = await userStore.findByEmail(normalizedEmail);
@@ -437,7 +453,12 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     await userStore.touchLogin(user.id);
     setSessionCookie(res, createSessionToken(user.id, user.role));
     logAudit({ action: 'LOGIN_SUCCESS', email: normalizedEmail, ip: clientIp, userAgent, success: true, role: user.role });
-    return res.json({ success: true, role: user.role, mustChange: !!user.mustChange });
+    return res.json({
+      success: true,
+      role: user.role,
+      mustChange: !!user.mustChange,
+      landing: await landingForUser(user, user.role)
+    });
   } catch (e) {
     console.error('Login error:', e);
     return res.status(500).json({ success: false, error: 'Login failed. Please try again.' });
@@ -452,21 +473,10 @@ app.get('/api/auth/check', async (req, res) => {
   try {
     if (authenticated) {
       const all = await teamStore.listTeams();
-      if (role === 'admin') {
-        // Platform admin (real or bootstrap) can access every team.
-        teams = all.map(t => ({ id: t.id, name: t.name, roles: ['admin'], role: 'admin' }));
-      } else if (user) {
-        const map = new Map((user.teams || []).map(m => [m.teamId, membershipRolesOf(m)]));
-        teams = all
-          .filter(t => map.has(t.id))
-          .map(t => {
-            const roles = map.get(t.id);
-            return {
-              id: t.id, name: t.name, roles,
-              role: roles.includes('admin') ? 'admin' : (roles[0] || 'member')
-            };
-          });
-      }
+      // Platform admin (real or bootstrap) sees every team; everyone else only
+      // the teams they hold a (still-valid) membership for.
+      teams = entitlements.teamsForUser(user, role, all)
+        .map(t => ({ id: t.id, name: t.name, roles: t.roles, role: t.role }));
     }
   } catch (e) {
     console.error('Failed to resolve teams for /api/auth/check:', e);
@@ -477,6 +487,7 @@ app.get('/api/auth/check', async (req, res) => {
     email: user ? user.email : null,
     name: user ? user.name : null,
     mustChange: user ? !!user.mustChange : false,
+    landing: authenticated ? entitlements.landingFor(role, teams) : entitlements.DEFAULT_LANDING,
     teams
   });
 });
@@ -577,7 +588,9 @@ const oauthCallback = async (req, res) => {
     await userStore.touchLogin(user.id);
     setSessionCookie(res, createSessionToken(user.id, user.role));
     logAudit({ action: 'OAUTH_LOGIN', email: user.email, ip: clientIp, userAgent, success: true, role: user.role, reason: provider });
-    const dest = typeof saved.redirect === 'string' && saved.redirect.startsWith('/') && !saved.redirect.startsWith('//') ? saved.redirect : '/';
+    let dest = typeof saved.redirect === 'string' && saved.redirect.startsWith('/') && !saved.redirect.startsWith('//') ? saved.redirect : '/';
+    // No specific page requested: land recorder-only users on the recorder.
+    if (dest === '/') dest = await landingForUser(user, user.role);
     return res.redirect(dest);
   } catch (e) {
     console.error(`OAuth callback error (${provider}):`, e);
@@ -778,12 +791,29 @@ function requireSameOrigin(req, res, next) {
   next();
 }
 
+// Roles are per-team (admin/member/recorder). The platform role is only
+// 'user' or 'admin'; asking for a platform 'recorder' is a mistake we surface
+// instead of silently downgrading.
+const RECORDER_ROLE_HINT =
+  'Recorder is a per-team role. Create the user, then add them to a team with the recorder role.';
+
 // List all users (never exposes password hashes). Includes storage diagnostics
-// so the admin UI can warn when persistence isn't configured.
+// so the admin UI can warn when persistence isn't configured. Each membership is
+// annotated with its team name; memberships pointing at a deleted team are
+// flagged `orphan` (they grant no access).
 app.get('/api/users', async (req, res) => {
   try {
-    const users = await userStore.listUsers();
-    res.json({ users, storage: userStore.getStorageInfo() });
+    const [users, allTeams] = await Promise.all([userStore.listUsers(), teamStore.listTeams()]);
+    const nameById = new Map(allTeams.map(t => [t.id, t.name]));
+    const annotated = users.map(u => ({
+      ...u,
+      teams: (u.teams || []).map(m => ({
+        ...m,
+        teamName: nameById.get(m.teamId) || null,
+        orphan: !nameById.has(m.teamId)
+      }))
+    }));
+    res.json({ users: annotated, storage: userStore.getStorageInfo() });
   } catch (e) {
     console.error('List users error:', e);
     res.status(500).json({ error: 'Failed to list users' });
@@ -795,6 +825,9 @@ app.post('/api/users', requireSameOrigin, async (req, res) => {
   const { email, name, role } = req.body || {};
   if (!email || typeof email !== 'string' || !email.includes('@')) {
     return res.status(400).json({ error: 'A valid email is required' });
+  }
+  if (role === 'recorder') {
+    return res.status(400).json({ error: RECORDER_ROLE_HINT });
   }
   try {
     const password = generatePassword();
@@ -847,6 +880,9 @@ app.patch('/api/users/:id', requireSameOrigin, async (req, res) => {
     if (!target) return res.status(404).json({ error: 'User not found' });
 
     const { name, role, status } = req.body || {};
+    if (role === 'recorder') {
+      return res.status(400).json({ error: RECORDER_ROLE_HINT });
+    }
 
     // Prevent locking everyone out: don't demote/disable the last active admin.
     const demotingAdmin = target.role === 'admin' && role === 'user';
@@ -912,20 +948,7 @@ app.delete('/api/users/:id/identities/:provider', requireSameOrigin, async (req,
 // ('admin' = manage members + edit data, 'member' = view-only). Every
 // team-scoped request is authorized against membership to prevent IDOR.
 
-/** Roles for a single membership entry, tolerant of legacy { role } shape. */
-function membershipRolesOf(m) {
-  if (!m) return [];
-  if (Array.isArray(m.roles)) return m.roles.filter(Boolean);
-  if (m.role) return [m.role];
-  return [];
-}
-
-/** Resolve a user's roles[] within a specific team ([] if not a member). */
-function teamRolesOf(user, teamId) {
-  if (!user || !Array.isArray(user.teams)) return [];
-  const m = user.teams.find(t => t.teamId === teamId);
-  return membershipRolesOf(m);
-}
+// membershipRolesOf / teamRolesOf / authorizeTeam live in lib/entitlements.js.
 
 /** Normalize a roles[]/role value from a request body into a lowercased array. */
 function rolesFromBody(body) {
@@ -943,17 +966,11 @@ async function resolveTeamAccess(req, teamId, { write = false } = {}) {
   if (!status.authenticated) {
     return { ok: false, code: 401, error: 'Authentication required' };
   }
-  if (status.role === 'admin') {
-    return { ok: true, status, platformAdmin: true, teamRoles: ['admin'] };
+  const decision = entitlements.authorizeTeam(status.user, status.role, teamId, { write });
+  if (!decision.ok) {
+    return { ok: false, code: decision.code, error: decision.error };
   }
-  const roles = teamRolesOf(status.user, teamId);
-  if (!roles.length) {
-    return { ok: false, code: 403, error: 'You do not have access to this team' };
-  }
-  if (write && !roles.includes('admin')) {
-    return { ok: false, code: 403, error: 'Team admin access required' };
-  }
-  return { ok: true, status, platformAdmin: false, teamRoles: roles };
+  return { ok: true, status, platformAdmin: decision.platformAdmin, teamRoles: decision.teamRoles };
 }
 
 // List teams accessible to the caller (platform admin sees all).
@@ -964,16 +981,7 @@ app.get('/api/teams', async (req, res) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
     const all = await teamStore.listTeams();
-    let teams;
-    if (status.role === 'admin') {
-      teams = all.map(t => ({ ...t, roles: ['admin'], role: 'admin' }));
-    } else {
-      const map = new Map((status.user?.teams || []).map(m => [m.teamId, membershipRolesOf(m)]));
-      teams = all.filter(t => map.has(t.id)).map(t => {
-        const roles = map.get(t.id);
-        return { ...t, roles, role: roles.includes('admin') ? 'admin' : (roles[0] || 'member') };
-      });
-    }
+    const teams = entitlements.teamsForUser(status.user, status.role, all);
     res.json({
       teams,
       isPlatformAdmin: status.role === 'admin',
