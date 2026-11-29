@@ -2419,8 +2419,28 @@ const printAiHandout = async () => {
     return;
   }
 
+  // Print a dedicated A4 copy of the sheet. Everything else on the page is
+  // display:none while printing (see style.css), so it can't add blank pages, and
+  // the @page rule is only present for the duration of this print job.
+  cleanupHandoutPrint();
+  const pageStyle = document.createElement('style');
+  pageStyle.id = 'handoutPageStyle';
+  pageStyle.textContent = '@page { size: A4 portrait; margin: 0; }';
+  document.head.appendChild(pageStyle);
+
+  const printRoot = document.createElement('div');
+  printRoot.id = 'handoutPrintRoot';
+  printRoot.innerHTML = aiHandoutOutput.innerHTML;
+  document.body.appendChild(printRoot);
+
   document.body.classList.add('print-player-handout');
   window.print();
+};
+
+const cleanupHandoutPrint = () => {
+  document.body.classList.remove('print-player-handout');
+  document.getElementById('handoutPrintRoot')?.remove();
+  document.getElementById('handoutPageStyle')?.remove();
 };
 
 // AI event listeners
@@ -2486,7 +2506,7 @@ if (aiHandoutPeriod) {
 }
 
 window.addEventListener('afterprint', () => {
-  document.body.classList.remove('print-player-handout');
+  cleanupHandoutPrint();
 });
 
 // Load saved API key on page load

@@ -2482,41 +2482,109 @@ button.danger:hover {
   }
 }
 
+/* ---- Player handout: A4 sheet ----
+   On screen the sheet has A4 proportions (210 x 297 mm) so the preview matches
+   the paper. When printing, app.js copies it into #handoutPrintRoot, hides the
+   rest of the page and injects `@page { size: A4 portrait; margin: 0 }`. */
+.player-handout-sheet {
+  box-sizing: border-box;
+  max-width: 210mm;
+  margin-left: auto;
+  margin-right: auto;
+  aspect-ratio: 210 / 297;
+}
+
 @media print {
   body.print-player-handout {
+    margin: 0;
+    padding: 0;
     background: #ffffff !important;
     color: #111827 !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
 
-  body.print-player-handout * {
-    visibility: hidden !important;
+  /* Hide everything except the print copy. display:none (not visibility) so the
+     hidden app can't push the sheet onto extra blank pages. */
+  body.print-player-handout > *:not(#handoutPrintRoot) {
+    display: none !important;
   }
 
-  body.print-player-handout .ai-handout-output,
-  body.print-player-handout .ai-handout-output * {
-    visibility: visible !important;
-  }
-
-  body.print-player-handout .ai-handout-output {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+  body.print-player-handout #handoutPrintRoot {
+    display: block;
+    width: 210mm;
     margin: 0;
     padding: 0;
   }
 
   body.print-player-handout .player-handout-sheet {
+    box-sizing: border-box;
+    width: 210mm;
+    max-width: none;
+    min-height: 296mm; /* one A4 page; 1mm slack avoids a spurious blank page */
+    aspect-ratio: auto;
     margin: 0;
-    padding: 18mm;
-    min-height: 100vh;
+    padding: 10mm 12mm;
     box-shadow: none;
     border: none;
     border-radius: 0;
-    background: #ffffff;
+    background: linear-gradient(180deg, #f8fbf7 0%, #eef5f0 100%);
   }
+
+  /* A4 is ~794px wide, which falls under the 900px mobile breakpoint. Keep the
+     desktop layout on paper instead of collapsing to a single column. */
+  body.print-player-handout .player-handout-sheet-header {
+    flex-direction: row;
+    margin-bottom: 8px;
+  }
+  body.print-player-handout .player-handout-meta {
+    min-width: 220px;
+    width: auto;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  body.print-player-handout .player-handout-summary-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  body.print-player-handout .player-handout-two-column {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  /* At most 4 key-stat visuals: lay them out in one row to save vertical space. */
+  body.print-player-handout .ai-handout-visual-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  body.print-player-handout .ai-handout-visual-header { margin-bottom: 6px; gap: 6px; }
+  body.print-player-handout .ai-handout-visual-header h4 { font-size: 12px; }
+  body.print-player-handout .ai-handout-visual-value { font-size: 15px; }
+
+  /* Slightly tighter type so the content fits on a single sheet. */
+  body.print-player-handout .player-handout-sheet h2 { font-size: 24px; margin-top: 6px; }
+  body.print-player-handout .player-handout-summary-card { padding: 8px 10px; }
+  body.print-player-handout .player-handout-summary-value { font-size: 20px; }
+  body.print-player-handout .player-handout-section { padding: 10px 12px; margin-top: 8px; }
+  body.print-player-handout .player-handout-two-column .player-handout-section { margin-top: 0; }
+  body.print-player-handout .player-handout-section-header { margin-bottom: 6px; }
+  body.print-player-handout .player-handout-prose,
+  body.print-player-handout .player-handout-note { font-size: 12px; line-height: 1.45; }
+  body.print-player-handout .player-handout-note { min-height: 0; padding: 8px 10px; }
+  body.print-player-handout .ai-handout-area-grid { gap: 5px; }
+  body.print-player-handout .ai-handout-area-card,
+  body.print-player-handout .ai-handout-visual-card { padding: 8px 10px; }
+  body.print-player-handout .ai-handout-area-header { margin-bottom: 3px; }
+  body.print-player-handout .ai-handout-area-header h4 { font-size: 12px; }
+  body.print-player-handout .ai-handout-area-value { font-size: 12px; margin-bottom: 3px; }
+  body.print-player-handout .ai-handout-area-card p { font-size: 11px; line-height: 1.35; margin: 0; }
+  body.print-player-handout .ai-handout-badge { padding: 2px 7px; font-size: 10px; }
+  body.print-player-handout .player-handout-summary-label { margin-bottom: 4px; }
+  body.print-player-handout .player-handout-summary-detail { margin-top: 3px; }
+  body.print-player-handout .player-handout-prose p { margin-bottom: 8px; }
+  body.print-player-handout .ai-handout-sparkline,
+  body.print-player-handout .ai-handout-sparkline-empty { height: 38px; min-height: 38px; }
 
   body.print-player-handout .player-handout-section,
   body.print-player-handout .player-handout-summary-card,
