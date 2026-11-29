@@ -109,6 +109,12 @@ async function applyTeamUI() {
     document.querySelectorAll('.settings-link').forEach(el => { el.style.display = ''; });
   }
 
+  // Any team member (admin, member or recorder) may record games, so show the
+  // Recorder link to everyone who has at least one team.
+  if ((window.BasketTeams.list || []).length > 0) {
+    document.querySelectorAll('.recorder-link').forEach(el => { el.style.display = ''; });
+  }
+
   renderTeamSwitcher();
 }
 
