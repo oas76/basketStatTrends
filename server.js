@@ -703,10 +703,16 @@ const authMiddleware = async (req, res, next) => {
     '/sw.js'
   ];
 
-  // Admin-only paths (require admin role)
-  const adminPaths = [
+  // Team settings pages: platform admins OR a team admin of at least one team.
+  // (Per-team authorization of the data they touch is enforced by the
+  // /api/teams/:teamId/* routes via resolveTeamAccess.)
+  const teamAdminPaths = [
     '/admin.html',
-    '/admin',
+    '/admin'
+  ];
+
+  // Platform-admin-only paths (require the platform admin role)
+  const adminPaths = [
     '/platform-admin.html',
     '/platform-admin',
     '/bulk-import.html',
@@ -727,12 +733,35 @@ const authMiddleware = async (req, res, next) => {
 
   try {
     // Get authentication status
-    const { authenticated, role } = await getAuthStatus(req);
+    const { authenticated, role, user: dbgUser } = await getAuthStatus(req);
 
     // Check if path requires admin access
     const requiresAdmin = adminPaths.some(p =>
       req.path === p || req.path.startsWith(p + '/')
     );
+
+    // #region agent log
+    if (req.path.endsWith('.html') || req.path === '/admin' || req.path.startsWith('/api/users')) {
+      fetch('http://127.0.0.1:7887/ingest/29259d8e-609a-4824-a2b9-b28248f64f12',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff339d'},body:JSON.stringify({sessionId:'ff339d',runId:'run1',hypothesisId:'A',location:'server.js:authMiddleware',message:'page request auth decision',data:{path:req.path,authenticated,platformRole:role,requiresAdmin,wouldBlock:requiresAdmin&&authenticated&&role!=='admin',teamRoles:dbgUser?(dbgUser.teams||[]).map(t=>({teamId:t.teamId,roles:t.roles||t.role})):null},timestamp:Date.now()})}).catch(()=>{});
+    }
+    // #endregion
+
+    const requiresTeamAdmin = teamAdminPaths.some(p =>
+      req.path === p || req.path.startsWith(p + '/')
+    );
+    if (requiresTeamAdmin) {
+      if (!authenticated) {
+        return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}`);
+      }
+      const allowed = role === 'admin' || entitlements.isTeamAdminAnywhere(dbgUser);
+      // #region agent log
+      fetch('http://127.0.0.1:7887/ingest/29259d8e-609a-4824-a2b9-b28248f64f12',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff339d'},body:JSON.stringify({sessionId:'ff339d',runId:'post-fix',hypothesisId:'A',location:'server.js:authMiddleware:teamAdminPaths',message:'team settings access decision',data:{path:req.path,platformRole:role,allowed},timestamp:Date.now()})}).catch(()=>{});
+      // #endregion
+      if (!allowed) {
+        return res.redirect(`/login.html?redirect=${encodeURIComponent(req.originalUrl)}&error=admin_required`);
+      }
+      return next();
+    }
 
     if (requiresAdmin) {
       if (!authenticated) {

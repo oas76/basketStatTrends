@@ -105,6 +105,10 @@ async function applyTeamUI() {
 
   await window.basketStatReady;
 
+  // #region agent log
+  fetch('http://127.0.0.1:7887/ingest/29259d8e-609a-4824-a2b9-b28248f64f12',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff339d'},body:JSON.stringify({sessionId:'ff339d',runId:'run1',hypothesisId:'B',location:'config.js:applyTeamUI',message:'client team context on page',data:{page:location.pathname,platformRole:window.BasketTeams.role,teams:(window.BasketTeams.list||[]).map(t=>({name:t.name,roles:t.roles})),cogLinks:document.querySelectorAll('a[href="admin.html"]').length},timestamp:Date.now()})}).catch(()=>{});
+  // #endregion
+
   if (window.BasketTeams.role === 'admin') {
     document.querySelectorAll('.settings-link').forEach(el => { el.style.display = ''; });
   }

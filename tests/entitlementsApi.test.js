@@ -51,7 +51,7 @@ function client() {
     });
     let json = null;
     try { json = await res.json(); } catch { /* no body */ }
-    return { status: res.status, body: json };
+    return { status: res.status, body: json, location: res.headers.get('location') };
   };
   return {
     get: (u) => call('GET', u),
@@ -229,6 +229,22 @@ describe('team entitlement (Peter Gran = recorder on team 2011)', () => {
       expect(p.teams.find((m) => m.teamId === team2011.id).orphan).toBe(false);
 
       await require('../lib/userStore').removeTeamFromAll(ghost.id);
+    });
+
+    test('team settings page (/admin.html) is open to team admins, closed to members/recorders; platform pages stay admin-only', async () => {
+      // Peter is currently recorder-only on 2011.
+      const blocked = await peter.get('/admin.html');
+      expect(blocked.status).toBe(302);
+      expect(blocked.location).toContain('error=admin_required');
+
+      await admin.patch(`/api/teams/${team2011.id}/members/${peterId}`, { roles: ['admin'] });
+      expect((await peter.get('/admin.html')).status).toBe(200);
+      // ...but platform administration is still off limits to a team admin.
+      const platform = await peter.get('/platform-admin.html');
+      expect(platform.status).toBe(302);
+      expect(platform.location).toContain('error=admin_required');
+
+      await admin.patch(`/api/teams/${team2011.id}/members/${peterId}`, { roles: ['recorder'] });
     });
 
     test('a disabled account loses access immediately', async () => {

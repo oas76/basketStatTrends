@@ -716,6 +716,9 @@ async function loadTeamContext() {
 
     const activeId = (window.BasketTeams && window.BasketTeams.activeId) || null;
     const active = teams.find(t => t.id === activeId) || teams[0];
+    // #region agent log
+    fetch('http://127.0.0.1:7887/ingest/29259d8e-609a-4824-a2b9-b28248f64f12',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ff339d'},body:JSON.stringify({sessionId:'ff339d',runId:'run1',hypothesisId:'C',location:'admin.js:loadTeamContext',message:'admin page loaded team context',data:{isPlatformAdmin,teamCount:teams.length,activeRoles:active?(active.roles||active.role):null},timestamp:Date.now()})}).catch(()=>{});
+    // #endregion
     if (active) {
       const roles = active.roles || (active.role ? [active.role] : []);
       if (isPlatformAdmin || roles.includes('admin')) {
